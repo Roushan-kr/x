@@ -26,7 +26,7 @@ export function findFocalPostArticle(tweetId: string): Element | null {
       return new RegExp(`/status(?:es)?/${tweetId}(?:[/?#]|$)`).test(href);
     }),
   );
-  return matched.find((a) => a.getAttribute('tabindex') === '-1') ?? matched[0] ?? articles[0] ?? null;
+  return matched.find((a) => a.getAttribute('tabindex') === '-1') ?? matched[0] ?? null;
 }
 
 export function getArticleRepostState(article: Element | null): RepostState {

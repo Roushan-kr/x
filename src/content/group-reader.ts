@@ -1,4 +1,5 @@
 import type { ChatMessage, GroupConversation } from '../shared/types';
+import { mergeChronologicalMessages } from '../modules/repost/link-parser';
 import { queryAll, queryFirst } from './selectors';
 
 const DELAY_MULTIPLIERS: Record<number, number> = {
@@ -63,6 +64,19 @@ function findScrollContainer(el: Element): HTMLElement | null {
   return null;
 }
 
+export function isGroupConversationRow(
+  id: string,
+  aria: string,
+  memberCount: number | null,
+): boolean {
+  const isExplicitGroupAria = /\bgroup\s+chat\b/i.test(aria);
+  if (isExplicitGroupAria) return true;
+  if (/^g\d+$/i.test(id)) return true;
+  if (/^\d+-\d+$/.test(id)) return false;
+  if (memberCount !== null && memberCount >= 3) return true;
+  return false;
+}
+
 export function readVisibleGroups(): GroupConversation[] {
   const rows = queryAll('conversationRow');
   const now = Date.now();
@@ -89,15 +103,20 @@ export function readVisibleGroups(): GroupConversation[] {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const name = textLines[0] || aria.split(',')[0]?.trim() || `Group ${id.slice(-4)}`;
     const memberMatch = `${aria} ${row.textContent ?? ''}`.match(/(\d+)\s+(?:people|members|participants)/i);
+    const memberCount = memberMatch ? Number(memberMatch[1]) : null;
+    if (!isGroupConversationRow(id, aria, memberCount)) {
+      continue;
+    }
+
+    const name = textLines[0] || aria.split(',')[0]?.trim() || `Group ${id.slice(-4)}`;
     const unread = /\bunread\b/i.test(aria) || !!row.querySelector('[data-testid="unread"]');
 
     groups.push({
       id,
       name: name.slice(0, 120),
       url,
-      memberCount: memberMatch ? Number(memberMatch[1]) : null,
+      memberCount,
       lastActivityAt: null,
       unread,
       lastScannedAt: now,
@@ -227,7 +246,7 @@ export async function scrollAndReadGroupMessages(options: {
 
   const mult = DELAY_MULTIPLIERS[options.delayLevel] ?? 1;
   const deadline = Date.now() + options.maxScrollSeconds * 1000;
-  const byKey = new Map<string, ChatMessage>();
+  let ordered: ChatMessage[] = [];
 
   const list = queryFirst('messageList');
   if (!list) {
@@ -239,10 +258,8 @@ export async function scrollAndReadGroupMessages(options: {
   await sleep(Math.round(500 * mult));
 
   let stagnant = 0;
-  while (Date.now() < deadline && byKey.size < options.maxMessages && stagnant < 3 && !options.shouldAbort?.()) {
-    for (const msg of readVisibleMessages()) {
-      byKey.set(msg.key, msg);
-    }
+  while (Date.now() < deadline && ordered.length < options.maxMessages && stagnant < 3 && !options.shouldAbort?.()) {
+    ordered = mergeChronologicalMessages(ordered, readVisibleMessages());
 
     const prevTop = scroller.scrollTop;
     if (prevTop <= 0) break;
@@ -255,11 +272,8 @@ export async function scrollAndReadGroupMessages(options: {
     }
   }
 
-  for (const msg of readVisibleMessages()) {
-    byKey.set(msg.key, msg);
-  }
-
-  return Array.from(byKey.values());
+  ordered = mergeChronologicalMessages(ordered, readVisibleMessages());
+  return ordered;
 }
 
 export async function sendCompletionInChat(text: string): Promise<{ sent: boolean }> {

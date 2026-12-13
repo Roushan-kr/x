@@ -7,12 +7,10 @@ export default defineManifest({
   description:
     'Collects X group post links, manages a sequential repost queue, and blocks media during execution to save data.',
   minimum_chrome_version: '114',
-  permissions: ['storage', 'tabs', 'scripting', 'declarativeNetRequest', 'alarms'],
+  permissions: ['storage', 'tabs', 'declarativeNetRequest'],
   host_permissions: [
     'https://x.com/*',
-    'https://*.x.com/*',
     'https://twitter.com/*',
-    'https://*.twitter.com/*',
     'https://t.co/*',
   ],
   action: {

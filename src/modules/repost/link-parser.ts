@@ -256,3 +256,50 @@ export function selectMessagesInBoundary(
 
   return selected.reverse();
 }
+
+/**
+ * Merges a newly observed visible batch of messages (top-to-bottom DOM order)
+ * into an accumulated chronological list, preserving oldest -> newest order
+ * even when scrolling upward and when timestamps are unavailable.
+ */
+export function mergeChronologicalMessages(
+  existing: ChatMessage[],
+  batch: ChatMessage[],
+): ChatMessage[] {
+  const byKey = new Map<string, ChatMessage>(existing.map((m) => [m.key, m]));
+  for (const m of batch) {
+    byKey.set(m.key, m);
+  }
+
+  const order = existing.map((m) => m.key);
+  const seen = new Set(order);
+  let pending: string[] = [];
+  let lastMatchedKey: string | null = null;
+
+  for (const m of batch) {
+    if (seen.has(m.key)) {
+      if (pending.length > 0) {
+        const insertAt = lastMatchedKey === null ? order.indexOf(m.key) : order.indexOf(lastMatchedKey) + 1;
+        order.splice(Math.max(0, insertAt), 0, ...pending);
+        for (const k of pending) seen.add(k);
+        pending = [];
+      }
+      lastMatchedKey = m.key;
+    } else if (!pending.includes(m.key)) {
+      pending.push(m.key);
+    }
+  }
+
+  if (pending.length > 0) {
+    const insertAt = lastMatchedKey === null ? 0 : order.indexOf(lastMatchedKey) + 1;
+    order.splice(Math.max(0, insertAt), 0, ...pending);
+  }
+
+  return order
+    .map((k) => byKey.get(k)!)
+    .filter(Boolean)
+    .sort((a, b) => {
+      if (a.ts != null && b.ts != null) return a.ts - b.ts;
+      return 0;
+    });
+}
