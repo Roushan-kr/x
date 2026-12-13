@@ -64,3 +64,9 @@ docs/                  # Architecture, storage schema, validation & deployment g
 - [Beta Security & Limitations](docs/beta-authorization-security.md)
 - [Phase 1.5 Validation Report](docs/phase1-validation-report.md)
 - [Phase 2–4 Audit Report](docs/phase2-4-audit-report.md)
+
+---
+
+## License
+
+This project is provided for **non-commercial reference and personal evaluation only**. Any commercial use or external distribution requires a written commercial license with per-user royalties. See [LICENSE](LICENSE) for full terms.
