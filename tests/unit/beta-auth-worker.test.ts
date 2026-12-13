@@ -131,12 +131,16 @@ class MockD1Database implements D1DatabaseLike {
           return { success: true, meta: { changes: 1 } };
         }
         if (q.startsWith("UPDATE activation_codes SET status = 'consumed'")) {
-          const row = db.activation_codes.find((c) => c.id === bound[2] && c.status === 'unused');
+          const row = db.activation_codes.find((c) => c.id === bound[1] && c.status === 'unused');
           if (!row) return { success: true, meta: { changes: 0 } };
           row.status = 'consumed';
           row.consumed_at = bound[0];
-          row.tester_id = bound[1];
           return { success: true, meta: { changes: 1 } };
+        }
+        if (q.startsWith('UPDATE activation_codes SET tester_id = ?')) {
+          const row = db.activation_codes.find((c) => c.id === bound[1]);
+          if (row) row.tester_id = bound[0];
+          return { success: true, meta: { changes: row ? 1 : 0 } };
         }
         if (q.startsWith("UPDATE activation_codes SET status = 'revoked'")) {
           const row = db.activation_codes.find((c) => c.id === bound[0] && c.status === 'unused');

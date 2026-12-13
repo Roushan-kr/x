@@ -114,11 +114,12 @@ export class BetaAuthService {
     const accessExpiresAt = now + this.config.accessTtlMs;
 
     // Atomically consume the activation code before creating tester/session
+    // (Set tester_id after inserting into testers to satisfy D1 foreign key constraints)
     const consumeRes = await this.db
       .prepare(
-        "UPDATE activation_codes SET status = 'consumed', consumed_at = ?, tester_id = ? WHERE id = ? AND status = 'unused'",
+        "UPDATE activation_codes SET status = 'consumed', consumed_at = ? WHERE id = ? AND status = 'unused'",
       )
-      .bind(now, testerId, codeRow.id)
+      .bind(now, codeRow.id)
       .run();
 
     if ((consumeRes.meta?.changes ?? 0) !== 1) {
@@ -130,6 +131,11 @@ export class BetaAuthService {
         "INSERT INTO testers (id, status, activated_at, expires_at, created_at, revoked_at) VALUES (?, 'active', ?, ?, ?, NULL)",
       )
       .bind(testerId, now, expiresAt, now)
+      .run();
+
+    await this.db
+      .prepare('UPDATE activation_codes SET tester_id = ? WHERE id = ?')
+      .bind(testerId, codeRow.id)
       .run();
 
     const accessToken = generateOpaqueToken(32);
