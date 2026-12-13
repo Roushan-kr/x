@@ -26,19 +26,23 @@
 
 ---
 
-## Phase 2 — Reliability (Future)
-- Exponential backoff and smarter retry policies.
-- Cross-session browser crash recovery checkpoints.
-- Richer execution diagnostics and exportable logs.
+## Phase 2 — Reliability (Implemented)
+- Exponential backoff with jitter and categorized retry management (`src/modules/retry/`).
+- Persistent execution checkpoints and idempotent schema v2 migrations (`src/modules/storage/migrations.ts`).
+- Centralized cross-queue/history/processed duplicate detection (`src/modules/dedup/`).
+- Structured diagnostics and JSON/CSV exportable logs (`src/modules/diagnostics/`).
 
-## Phase 3 — User Experience (Future)
-- Full-page dashboard and analytics.
-- Searchable execution history.
-- Customizable per-group rules.
+## Phase 3 — User Experience (Implemented)
+- Full-page Dashboard (`src/dashboard/`) alongside the lightweight Popup (`src/popup/`).
+- Searchable execution history (`src/modules/history/`).
+- Per-group configuration overrides (`src/modules/groups/config.ts`).
+- Advanced settings validation (`src/modules/settings/`).
 
-## Phase 4 — Intelligence (Future)
-- Advanced post classification and filtering.
-- Adaptive rate-limit pacing.
+## Phase 4 — Intelligence (Implemented)
+- Deterministic post classification (`src/modules/intelligence/classifier.ts`).
+- Safe inclusion/exclusion processing rules (`src/modules/intelligence/rules.ts`).
+- Adaptive rate-limit pacing (`src/modules/intelligence/pacing.ts`).
+- Precise recovery decision logic (`src/modules/intelligence/recovery.ts`).
 
 ## Phase 5 — Optional Backend (Future)
 - Optional account sync and remote configuration.
