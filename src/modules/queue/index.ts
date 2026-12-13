@@ -9,7 +9,7 @@ export interface EnqueueCandidate {
   sourceGroupId: string;
   sharedBy: string | null;
   sharedAt: number | null;
-  dmText: string | null;
+  sourceMessageKey?: string | null;
   unresolved?: boolean;
 }
 
@@ -95,7 +95,7 @@ export function enqueueExtractedPosts(
       sourceGroupIds: [candidate.sourceGroupId],
       sharedBy: candidate.sharedBy,
       sharedAt: candidate.sharedAt,
-      dmText: candidate.dmText,
+      sourceMessageKey: candidate.sourceMessageKey ?? null,
       status: candidate.unresolved ? 'NEEDS_ATTENTION' : 'PENDING',
       createdAt: now,
       processedAt: null,

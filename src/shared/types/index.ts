@@ -15,13 +15,14 @@ export interface QueueItem {
   sourceGroupIds: string[];
   sharedBy: string | null;
   sharedAt: number | null;
-  dmText: string | null;
+  sourceMessageKey: string | null;
   status: QueueStatus;
   createdAt: number;
   processedAt: number | null;
   retryCount: number;
   error: string | null;
   errorCode: string | null;
+  interruptedRecovery?: boolean;
 }
 
 export interface GroupConversation {

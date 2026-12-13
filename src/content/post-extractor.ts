@@ -11,13 +11,11 @@ export interface ExtractedGroupLinks {
     link: ParsedPostLink;
     messageKey: string;
     sharedAt: number | null;
-    dmText: string;
   }>;
   shortlinks: Array<{
     shortlink: ShortlinkCandidate;
     messageKey: string;
     sharedAt: number | null;
-    dmText: string;
   }>;
   selfFilteredCount: number;
 }
@@ -52,14 +50,12 @@ export function extractEligibleLinksFromMessages(
       includeSelfPosts: options.includeSelfPosts,
     });
     selfFilteredCount += extracted.selfFilteredCount;
-    const snippet = msg.text.slice(0, 140);
 
     for (const link of extracted.posts) {
       posts.push({
         link,
         messageKey: msg.key,
         sharedAt: msg.ts,
-        dmText: snippet,
       });
     }
     for (const shortlink of extracted.shortlinks) {
@@ -67,7 +63,6 @@ export function extractEligibleLinksFromMessages(
         shortlink,
         messageKey: msg.key,
         sharedAt: msg.ts,
-        dmText: snippet,
       });
     }
   }

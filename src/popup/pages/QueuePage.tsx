@@ -70,8 +70,10 @@ export function QueuePage() {
                 </span>
               </div>
 
-              {item.dmText && (
-                <p className="line-clamp-2 text-[11px] text-slate-400">{item.dmText}</p>
+              {item.sharedAt && (
+                <p className="text-[11px] text-slate-400">
+                  Shared {new Date(item.sharedAt).toLocaleString()}
+                </p>
               )}
 
               <div className="flex items-center justify-between text-[10px] text-slate-500">

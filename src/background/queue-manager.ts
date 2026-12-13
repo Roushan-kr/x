@@ -95,8 +95,8 @@ export class QueueManager {
   async enqueueGroupExtraction(
     groupId: string,
     extracted: {
-      posts: Array<{ link: ParsedPostLink; messageKey: string; sharedAt: number | null; dmText: string }>;
-      shortlinks: Array<{ shortlink: { url: string }; messageKey: string; sharedAt: number | null; dmText: string }>;
+      posts: Array<{ link: ParsedPostLink; messageKey: string; sharedAt: number | null }>;
+      shortlinks: Array<{ shortlink: { url: string }; messageKey: string; sharedAt: number | null }>;
     },
     settings: UserSettings,
   ): Promise<EnqueueResult> {
@@ -112,7 +112,7 @@ export class QueueManager {
         sourceGroupId: groupId,
         sharedBy: null,
         sharedAt: item.sharedAt,
-        dmText: item.dmText,
+        sourceMessageKey: item.messageKey,
       });
     }
 
@@ -127,7 +127,7 @@ export class QueueManager {
           sourceGroupId: groupId,
           sharedBy: null,
           sharedAt: item.sharedAt,
-          dmText: item.dmText,
+          sourceMessageKey: item.messageKey,
         });
       } else {
         candidates.push({
@@ -138,7 +138,7 @@ export class QueueManager {
           sourceGroupId: groupId,
           sharedBy: null,
           sharedAt: item.sharedAt,
-          dmText: item.dmText,
+          sourceMessageKey: item.messageKey,
           unresolved: true,
         });
       }
@@ -221,7 +221,10 @@ export class QueueManager {
         const next: Record<string, QueueItem> = {};
         for (const [id, item] of Object.entries(curr)) {
           if (item.status === 'PROCESSING') {
-            next[id] = transitionQueueItem(item, 'PENDING');
+            next[id] = {
+              ...transitionQueueItem(item, 'PENDING'),
+              interruptedRecovery: true,
+            };
             count += 1;
           } else {
             next[id] = item;

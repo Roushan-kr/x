@@ -254,8 +254,8 @@ export class ExecutionManager {
 
           await this.navigateTab(tab.id, group.url);
           const extracted = await this.sendToTab<{
-            posts: Array<{ link: any; messageKey: string; sharedAt: number | null; dmText: string }>;
-            shortlinks: Array<{ shortlink: { url: string }; messageKey: string; sharedAt: number | null; dmText: string }>;
+            posts: Array<{ link: any; messageKey: string; sharedAt: number | null }>;
+            shortlinks: Array<{ shortlink: { url: string }; messageKey: string; sharedAt: number | null }>;
           }>(
             tab.id,
             MSG_TYPES.CS_READ_GROUP,
@@ -274,6 +274,8 @@ export class ExecutionManager {
         }
       }
 
+      const processedGroupsInRun = new Set<string>();
+
       if (!this.abortRequested) {
         await this.setExecutionState({
           phase: 'reposting',
@@ -287,6 +289,7 @@ export class ExecutionManager {
           const next = nextPendingItem(queue, selectedIds);
           if (!next) break;
 
+          processedGroupsInRun.add(next.sourceGroupId);
           await this.processSingleItem(tab.id, next.id, settings);
 
           if (!this.abortRequested) {
@@ -296,8 +299,13 @@ export class ExecutionManager {
         }
       }
 
-      if (!this.abortRequested && settings.sendCompletionMessage) {
-        await this.trySendCompletionMessages(tab.id, selectedIds, groups, settings);
+      if (!this.abortRequested && settings.sendCompletionMessage && processedGroupsInRun.size > 0) {
+        await this.trySendCompletionMessages(
+          tab.id,
+          selectedIds.filter((id) => processedGroupsInRun.has(id)),
+          groups,
+          settings,
+        );
       }
 
       await this.setExecutionState({
@@ -349,7 +357,7 @@ export class ExecutionManager {
         MSG_TYPES.CS_REPOST_POST,
         {
           tweetId: item.tweetId,
-          redoReposted: settings.redoReposted,
+          redoReposted: item.interruptedRecovery ? false : settings.redoReposted,
         },
         45_000,
       );
