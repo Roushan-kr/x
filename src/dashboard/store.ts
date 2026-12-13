@@ -18,6 +18,7 @@ import type {
   UserSettings,
 } from '../shared/types';
 import { storage } from '../modules/storage';
+import { type BetaAuthState, DEFAULT_BETA_AUTH_STATE } from '../modules/beta-auth';
 import { validateAndNormalizeSettings } from '../modules/settings';
 import { validateGroupConfig } from '../modules/groups/config';
 
@@ -42,6 +43,7 @@ interface DashboardStore {
   settings: UserSettings;
   executionState: ExecutionState;
   pacingState: PacingState;
+  betaAuth: BetaAuthState;
   uiNotice: { tone: 'info' | 'success' | 'error'; text: string } | null;
 
   setSection: (section: DashboardSection) => void;
@@ -75,6 +77,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   executionState: DEFAULT_EXECUTION_STATE,
   pacingState: DEFAULT_PACING_STATE,
+  betaAuth: DEFAULT_BETA_AUTH_STATE,
   uiNotice: null,
 
   setSection: (section) => set({ section }),
@@ -92,6 +95,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       savedSettings,
       executionState,
       pacingState,
+      betaAuth,
     ] = await Promise.all([
       storage.get<Record<string, GroupConversation>>(STORAGE_KEYS.GROUPS, {}),
       storage.get<string[]>(STORAGE_KEYS.SELECTED_GROUP_IDS, []),
@@ -103,6 +107,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       storage.get<Partial<UserSettings>>(STORAGE_KEYS.SETTINGS, {}),
       storage.get<ExecutionState>(STORAGE_KEYS.EXECUTION_STATE, DEFAULT_EXECUTION_STATE),
       storage.get<PacingState>(STORAGE_KEYS.PACING_STATE, DEFAULT_PACING_STATE),
+      storage.get<BetaAuthState>(STORAGE_KEYS.BETA_AUTH, DEFAULT_BETA_AUTH_STATE),
     ]);
 
     set({
@@ -117,6 +122,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       settings: validateAndNormalizeSettings(savedSettings),
       executionState,
       pacingState,
+      betaAuth: { ...DEFAULT_BETA_AUTH_STATE, ...betaAuth },
     });
 
     const unsub = storage.onChanged((changes) => {
@@ -154,6 +160,12 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       if (changes[STORAGE_KEYS.PACING_STATE]) {
         patch.pacingState =
           (changes[STORAGE_KEYS.PACING_STATE].newValue as PacingState) ?? DEFAULT_PACING_STATE;
+      }
+      if (changes[STORAGE_KEYS.BETA_AUTH]) {
+        patch.betaAuth = {
+          ...DEFAULT_BETA_AUTH_STATE,
+          ...((changes[STORAGE_KEYS.BETA_AUTH].newValue as Partial<BetaAuthState>) ?? {}),
+        };
       }
       if (Object.keys(patch).length > 0) set(patch);
     });

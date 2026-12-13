@@ -20,6 +20,7 @@ import { createDefaultGroupConfig } from '../modules/groups/config';
 import { clearExecutionHistory, queryExecutionSessions, queryHistoryEntries } from '../modules/history';
 import { getQueueCounts, sortQueueItems } from '../modules/queue';
 import { storage } from '../modules/storage';
+import { BetaAuthCard } from '../popup/components/BetaAuthCard';
 import type { ErrorCategory, LogLevel, QueueStatus } from '../shared/types';
 import { type DashboardSection, MSG_TYPES, useDashboardStore } from './store';
 
@@ -49,6 +50,7 @@ export function DashboardApp() {
     settings,
     executionState,
     pacingState,
+    betaAuth,
     uiNotice,
     setNotice,
     toggleGroup,
@@ -195,6 +197,16 @@ export function DashboardApp() {
         {/* OVERVIEW */}
         {section === 'overview' && (
           <div className="space-y-6">
+            <BetaAuthCard
+              betaAuth={betaAuth}
+              onActivate={async (activationCode) => {
+                await sendCommand(MSG_TYPES.BETA_ACTIVATE, { activationCode });
+              }}
+              onDeactivate={async () => {
+                await sendCommand(MSG_TYPES.BETA_DEACTIVATE);
+              }}
+            />
+
             <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">

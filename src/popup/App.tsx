@@ -1,15 +1,16 @@
 import { useEffect } from 'react';
 import { AlertTriangle, LayoutDashboard, ListTodo, Settings, Users } from 'lucide-react';
 import { getQueueCounts } from '../modules/queue';
+import { BetaAuthCard } from './components/BetaAuthCard';
 import { StatusBanner } from './components/StatusBanner';
 import { AttentionPage } from './pages/AttentionPage';
 import { GroupsPage } from './pages/GroupsPage';
 import { QueuePage } from './pages/QueuePage';
 import { SettingsPage } from './pages/SettingsPage';
-import { type PopupTab, usePopupStore } from './store';
+import { type PopupTab, MSG_TYPES, usePopupStore } from './store';
 
 export default function App() {
-  const { initialized, activeTab, setActiveTab, init, queue } = usePopupStore();
+  const { initialized, activeTab, setActiveTab, init, queue, betaAuth, sendCommand } = usePopupStore();
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -59,6 +60,19 @@ export default function App() {
       </header>
 
       <StatusBanner />
+
+      <div className="px-3 pt-2.5">
+        <BetaAuthCard
+          compact
+          betaAuth={betaAuth}
+          onActivate={async (activationCode) => {
+            await sendCommand(MSG_TYPES.BETA_ACTIVATE, { activationCode });
+          }}
+          onDeactivate={async () => {
+            await sendCommand(MSG_TYPES.BETA_DEACTIVATE);
+          }}
+        />
+      </div>
 
       <nav className="grid grid-cols-4 border-b border-slate-800 bg-slate-900/50">
         {tabs.map((tab) => {

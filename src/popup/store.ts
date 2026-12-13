@@ -12,6 +12,7 @@ import type {
   UserSettings,
 } from '../shared/types';
 import { storage } from '../modules/storage';
+import { type BetaAuthState, DEFAULT_BETA_AUTH_STATE } from '../modules/beta-auth';
 
 export type PopupTab = 'groups' | 'queue' | 'attention' | 'settings';
 
@@ -23,6 +24,7 @@ interface PopupStore {
   queue: Record<string, QueueItem>;
   settings: UserSettings;
   executionState: ExecutionState;
+  betaAuth: BetaAuthState;
   uiError: string | null;
 
   setActiveTab: (tab: PopupTab) => void;
@@ -50,18 +52,20 @@ export const usePopupStore = create<PopupStore>((set, get) => ({
   queue: {},
   settings: DEFAULT_SETTINGS,
   executionState: DEFAULT_EXECUTION_STATE,
+  betaAuth: DEFAULT_BETA_AUTH_STATE,
   uiError: null,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
   setUiError: (uiError) => set({ uiError }),
 
   init: async () => {
-    const [groups, selectedGroupIds, queue, savedSettings, executionState] = await Promise.all([
+    const [groups, selectedGroupIds, queue, savedSettings, executionState, betaAuth] = await Promise.all([
       storage.get<Record<string, GroupConversation>>(STORAGE_KEYS.GROUPS, {}),
       storage.get<string[]>(STORAGE_KEYS.SELECTED_GROUP_IDS, []),
       storage.get<Record<string, QueueItem>>(STORAGE_KEYS.QUEUE, {}),
       storage.get<Partial<UserSettings>>(STORAGE_KEYS.SETTINGS, {}),
       storage.get<ExecutionState>(STORAGE_KEYS.EXECUTION_STATE, DEFAULT_EXECUTION_STATE),
+      storage.get<BetaAuthState>(STORAGE_KEYS.BETA_AUTH, DEFAULT_BETA_AUTH_STATE),
     ]);
 
     set({
@@ -71,6 +75,7 @@ export const usePopupStore = create<PopupStore>((set, get) => ({
       queue,
       settings: { ...DEFAULT_SETTINGS, ...savedSettings },
       executionState,
+      betaAuth: { ...DEFAULT_BETA_AUTH_STATE, ...betaAuth },
     });
 
     const unsub = storage.onChanged((changes) => {
@@ -93,6 +98,12 @@ export const usePopupStore = create<PopupStore>((set, get) => ({
       if (changes[STORAGE_KEYS.EXECUTION_STATE]) {
         patch.executionState =
           (changes[STORAGE_KEYS.EXECUTION_STATE].newValue as ExecutionState) ?? DEFAULT_EXECUTION_STATE;
+      }
+      if (changes[STORAGE_KEYS.BETA_AUTH]) {
+        patch.betaAuth = {
+          ...DEFAULT_BETA_AUTH_STATE,
+          ...((changes[STORAGE_KEYS.BETA_AUTH].newValue as Partial<BetaAuthState>) ?? {}),
+        };
       }
       if (Object.keys(patch).length > 0) {
         set(patch);

@@ -14,6 +14,7 @@ import type {
   UserSettings,
 } from '../shared/types';
 import { dataSaverManager } from '../modules/data-saver';
+import { betaAuthManager } from '../modules/beta-auth';
 import { diagnosticsLogger } from '../modules/diagnostics';
 import { filterValidSelectedGroupIds, mergeScannedGroups } from '../modules/groups';
 import { resolveGroupSettings } from '../modules/groups/config';
@@ -80,6 +81,8 @@ export class ExecutionManager {
       if (state.sessionId) {
         await this.finalizeSession(state.sessionId, 'interrupted', 'Service worker restarted mid-run.');
       }
+
+      await betaAuthManager.ensureAuthorized().catch(() => undefined);
 
       const settings = await this.getSettings();
       await diagnosticsLogger.log(
@@ -262,10 +265,19 @@ export class ExecutionManager {
     return tab;
   }
 
+  private async assertBetaAuthorized(): Promise<void> {
+    const auth = await betaAuthManager.ensureAuthorized();
+    if (!auth.authorized) {
+      throw new Error(auth.message || 'Beta authorization required.');
+    }
+  }
+
   async scanGroups(): Promise<{ groups: GroupConversation[] }> {
     if (this.activeRun) {
       throw new Error('Stop active execution before scanning groups.');
     }
+
+    await this.assertBetaAuthorized();
 
     const settings = await this.getSettings();
     this.abortRequested = false;
@@ -345,6 +357,8 @@ export class ExecutionManager {
     if (this.activeRun) {
       throw new Error('Execution is already running.');
     }
+
+    await this.assertBetaAuthorized();
 
     this.abortRequested = false;
     this.activeRun = true;
@@ -465,6 +479,16 @@ export class ExecutionManager {
         });
 
         while (!this.abortRequested) {
+          const authCheck = await betaAuthManager.ensureAuthorized();
+          if (!authCheck.authorized) {
+            this.abortRequested = true;
+            await this.setExecutionState({
+              lastError: authCheck.message ?? 'Beta authorization could not be renewed.',
+              message: `Stopped safely: ${authCheck.message ?? 'Beta authorization invalid.'}`,
+            });
+            break;
+          }
+
           const queue = await this.queueManager.getQueue();
           const next = nextPendingItem(queue, selectedIds);
           if (!next) {
@@ -721,6 +745,8 @@ export class ExecutionManager {
     if (this.activeRun) {
       throw new Error('Stop active execution before running a manual repost.');
     }
+
+    await this.assertBetaAuthorized();
 
     this.abortRequested = false;
     this.activeRun = true;

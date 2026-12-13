@@ -15,9 +15,12 @@ export const STORAGE_KEYS = {
   SETTINGS: 'agr:settings',
   EXECUTION_STATE: 'agr:executionState',
   PACING_STATE: 'agr:pacingState',
+  BETA_AUTH: 'agr:betaAuth',
   APP_CONFIG: 'agr:appConfig',
   TCO_CACHE: 'agr:tcoCache',
 } as const;
+
+export const BETA_API_BASE_URL = 'https://agr-beta-auth.kumar7roushanjha2005.workers.dev';
 
 export const DEFAULT_GLOBAL_RULES: ProcessingRuleSet = {
   includeReplies: true,

@@ -12,6 +12,7 @@ export default defineManifest({
     'https://x.com/*',
     'https://twitter.com/*',
     'https://t.co/*',
+    'https://*.workers.dev/*',
   ],
   action: {
     default_title: 'Automatic Group RT (Improved)',

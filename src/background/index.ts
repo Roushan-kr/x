@@ -1,4 +1,5 @@
 import { errorResponse, isMessageEnvelope, MSG_TYPES, okResponse, type MessageEnvelope } from '../shared/messaging';
+import { betaAuthManager } from '../modules/beta-auth';
 import { executionManager } from './execution-manager';
 
 async function routeMessage(msg: MessageEnvelope): Promise<unknown> {
@@ -44,6 +45,18 @@ async function routeMessage(msg: MessageEnvelope): Promise<unknown> {
 
     case MSG_TYPES.OPEN_X_CHAT:
       return executionManager.openXChat();
+
+    case MSG_TYPES.BETA_ACTIVATE:
+      return betaAuthManager.activate(String(payload.activationCode ?? ''));
+
+    case MSG_TYPES.BETA_DEACTIVATE:
+      return betaAuthManager.deactivate();
+
+    case MSG_TYPES.BETA_VALIDATE:
+      return betaAuthManager.ensureAuthorized();
+
+    case MSG_TYPES.BETA_GET_STATE:
+      return betaAuthManager.getState();
 
     default:
       throw new Error(`Unknown message type: ${msg.type}`);
