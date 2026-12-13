@@ -20,4 +20,5 @@
    - If a user keeps an X tab open after Data Saver is enabled, cached images already in memory/disk cache may still display until navigated/reloaded.
 
 6. **Automated Browser Testing Scope:**
-   - Live X mass-automation is intentionally not run against real user groups. Browser-level verification uses mocked DOM fixtures and controlled network interception tests.
+   - Live X mass-automation is intentionally not run against real user groups.
+   - Real Chrome browser and DevTools Network testing were not executed in this environment (`Skip Automated Browser Testing`), so live X DOM selectors and live `declarativeNetRequest` byte-savings remain to be manually verified in Chrome using the steps in `docs/phase1-validation-report.md`.

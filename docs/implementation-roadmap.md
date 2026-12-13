@@ -20,9 +20,9 @@
    - Needs Attention tab (inspect errors, retry, skip, open).
    - Settings tab (Data Saver toggle, delays, completion message template, local config key info).
 6. **Verification:**
-   - Unit tests (`vitest`) for parser, queue, storage, and Data Saver rules.
+   - Unit tests (`vitest`) for parser, queue, storage, crash recovery, and Data Saver rules (17 tests passing).
    - Build verification (`pnpm build`) producing a loadable `dist/` unpacked extension.
-   - Playwright test verifying Data Saver network request blocking vs normal loading.
+   - Manual Chrome & DevTools Network verification (see `docs/phase1-validation-report.md`).
 
 ---
 
