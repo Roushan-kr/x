@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  width: 420px;
+  min-height: 540px;
+  max-height: 600px;
+  margin: 0;
+  overflow-x: hidden;
+}

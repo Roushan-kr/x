@@ -1,0 +1,248 @@
+import {
+  HISTORY_MAX_ENTRIES,
+  STORAGE_KEYS,
+  TCO_CACHE_TTL_MS,
+} from '../shared/constants';
+import type {
+  HistoryEntry,
+  ProcessedPostRecord,
+  QueueItem,
+  QueueStatus,
+  UserSettings,
+} from '../shared/types';
+import {
+  enqueueExtractedPosts,
+  hashString,
+  pruneProcessedPosts,
+  transitionQueueItem,
+  type EnqueueCandidate,
+  type EnqueueResult,
+} from '../modules/queue';
+import { parsePostUrl, parseTcoHtmlRedirect, type ParsedPostLink } from '../modules/repost/link-parser';
+import { storage, type StorageAdapter } from '../modules/storage';
+
+interface TcoCacheEntry {
+  resolvedUrl: string;
+  at: number;
+}
+
+export class QueueManager {
+  constructor(private readonly store: StorageAdapter = storage) {}
+
+  async getQueue(): Promise<Record<string, QueueItem>> {
+    return this.store.get<Record<string, QueueItem>>(STORAGE_KEYS.QUEUE, {});
+  }
+
+  async getProcessedPosts(): Promise<Record<string, ProcessedPostRecord>> {
+    return this.store.get<Record<string, ProcessedPostRecord>>(STORAGE_KEYS.PROCESSED_POST_IDS, {});
+  }
+
+  async resolveShortlinks(urls: string[]): Promise<Map<string, ParsedPostLink | null>> {
+    const unique = Array.from(new Set(urls));
+    const results = new Map<string, ParsedPostLink | null>();
+    if (unique.length === 0) return results;
+
+    const now = Date.now();
+    const rawCache = await this.store.get<Record<string, TcoCacheEntry>>(STORAGE_KEYS.TCO_CACHE, {});
+    const cache: Record<string, TcoCacheEntry> = {};
+    for (const [k, v] of Object.entries(rawCache)) {
+      if (v && now - v.at < TCO_CACHE_TTL_MS) {
+        cache[k] = v;
+      }
+    }
+
+    const toFetch: string[] = [];
+    for (const url of unique) {
+      const cached = cache[url];
+      if (cached) {
+        results.set(url, parsePostUrl(cached.resolvedUrl));
+      } else {
+        toFetch.push(url);
+      }
+    }
+
+    for (const url of toFetch) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          redirect: 'follow',
+          credentials: 'omit',
+          signal: controller.signal,
+        });
+        let finalUrl = res.url || '';
+        if (!finalUrl || /^https?:\/\/(?:www\.)?t\.co\//i.test(finalUrl)) {
+          const html = await res.text();
+          finalUrl = parseTcoHtmlRedirect(html) ?? '';
+        }
+        const parsed = parsePostUrl(finalUrl);
+        results.set(url, parsed);
+        if (finalUrl) {
+          cache[url] = { resolvedUrl: finalUrl, at: Date.now() };
+        }
+      } catch {
+        results.set(url, null);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    await this.store.set(STORAGE_KEYS.TCO_CACHE, cache);
+    return results;
+  }
+
+  async enqueueGroupExtraction(
+    groupId: string,
+    extracted: {
+      posts: Array<{ link: ParsedPostLink; messageKey: string; sharedAt: number | null; dmText: string }>;
+      shortlinks: Array<{ shortlink: { url: string }; messageKey: string; sharedAt: number | null; dmText: string }>;
+    },
+    settings: UserSettings,
+  ): Promise<EnqueueResult> {
+    const resolvedMap = await this.resolveShortlinks(extracted.shortlinks.map((s) => s.shortlink.url));
+    const candidates: EnqueueCandidate[] = [];
+
+    for (const item of extracted.posts) {
+      candidates.push({
+        id: item.link.tweetId,
+        postUrl: item.link.canonicalUrl,
+        tweetId: item.link.tweetId,
+        handle: item.link.handleDisplay,
+        sourceGroupId: groupId,
+        sharedBy: null,
+        sharedAt: item.sharedAt,
+        dmText: item.dmText,
+      });
+    }
+
+    for (const item of extracted.shortlinks) {
+      const resolved = resolvedMap.get(item.shortlink.url);
+      if (resolved) {
+        candidates.push({
+          id: resolved.tweetId,
+          postUrl: resolved.canonicalUrl,
+          tweetId: resolved.tweetId,
+          handle: resolved.handleDisplay,
+          sourceGroupId: groupId,
+          sharedBy: null,
+          sharedAt: item.sharedAt,
+          dmText: item.dmText,
+        });
+      } else {
+        candidates.push({
+          id: `u:${hashString(`${groupId}|${item.messageKey}|${item.shortlink.url}`)}`,
+          postUrl: item.shortlink.url,
+          tweetId: null,
+          handle: null,
+          sourceGroupId: groupId,
+          sharedBy: null,
+          sharedAt: item.sharedAt,
+          dmText: item.dmText,
+          unresolved: true,
+        });
+      }
+    }
+
+    const processed = pruneProcessedPosts(await this.getProcessedPosts());
+    await this.store.set(STORAGE_KEYS.PROCESSED_POST_IDS, processed);
+
+    let result: EnqueueResult = { queue: {}, added: 0, merged: 0, skippedProcessed: 0 };
+    await this.store.update<Record<string, QueueItem>>(
+      STORAGE_KEYS.QUEUE,
+      (curr) => {
+        result = enqueueExtractedPosts(curr, candidates, processed, {
+          redoReposted: settings.redoReposted,
+        });
+        return result.queue;
+      },
+      {},
+    );
+
+    return result;
+  }
+
+  async updateItemStatus(
+    itemId: string,
+    status: QueueStatus,
+    options: { error?: string | null; errorCode?: string | null; incrementRetry?: boolean } = {},
+  ): Promise<QueueItem | null> {
+    let updatedItem: QueueItem | null = null;
+
+    await this.store.update<Record<string, QueueItem>>(
+      STORAGE_KEYS.QUEUE,
+      (curr) => {
+        const existing = curr[itemId];
+        if (!existing) return curr;
+        updatedItem = transitionQueueItem(existing, status, options);
+        return { ...curr, [itemId]: updatedItem };
+      },
+      {},
+    );
+
+    if (updatedItem) {
+      const item = updatedItem as QueueItem;
+      if (item.tweetId && (status === 'COMPLETED' || options.errorCode === 'unavailable')) {
+        await this.store.update<Record<string, ProcessedPostRecord>>(
+          STORAGE_KEYS.PROCESSED_POST_IDS,
+          (curr) => ({
+            ...curr,
+            [item.tweetId!]: {
+              tweetId: item.tweetId!,
+              status: options.errorCode === 'unavailable' ? 'UNAVAILABLE' : 'COMPLETED',
+              processedAt: Date.now(),
+            },
+          }),
+          {},
+        );
+      }
+
+      if (status === 'COMPLETED' || status === 'FAILED' || status === 'NEEDS_ATTENTION' || status === 'SKIPPED') {
+        await this.appendHistory({
+          id: `${item.id}-${Date.now()}`,
+          tweetId: item.tweetId,
+          postUrl: item.postUrl,
+          groupId: item.sourceGroupId,
+          status,
+          timestamp: Date.now(),
+          message: options.error ?? undefined,
+        });
+      }
+    }
+
+    return updatedItem;
+  }
+
+  async resetInterruptedItems(): Promise<number> {
+    let count = 0;
+    await this.store.update<Record<string, QueueItem>>(
+      STORAGE_KEYS.QUEUE,
+      (curr) => {
+        const next: Record<string, QueueItem> = {};
+        for (const [id, item] of Object.entries(curr)) {
+          if (item.status === 'PROCESSING') {
+            next[id] = transitionQueueItem(item, 'PENDING');
+            count += 1;
+          } else {
+            next[id] = item;
+          }
+        }
+        return next;
+      },
+      {},
+    );
+    return count;
+  }
+
+  async clearQueue(): Promise<void> {
+    await this.store.set(STORAGE_KEYS.QUEUE, {});
+  }
+
+  private async appendHistory(entry: HistoryEntry): Promise<void> {
+    await this.store.update<HistoryEntry[]>(
+      STORAGE_KEYS.HISTORY,
+      (curr) => [...curr, entry].slice(-HISTORY_MAX_ENTRIES),
+      [],
+    );
+  }
+}
