@@ -1,6 +1,10 @@
 node_modules/
 dist/
+*.zip
 playwright-report/
 test-results/
 .vite/
 *.log
+worker/.wrangler/
+worker/.dev.vars
+worker/wrangler.jsonc
