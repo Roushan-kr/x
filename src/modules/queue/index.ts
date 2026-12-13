@@ -1,5 +1,14 @@
-import type { ProcessedPostRecord, QueueItem, QueueStatus } from '../../shared/types';
+import type {
+  HistoryEntry,
+  PostClassification,
+  ProcessedPostRecord,
+  QueueItem,
+  QueueStatus,
+  RetryMetadata,
+  RuleEvaluationResult,
+} from '../../shared/types';
 import { PROCESSED_TTL_MS } from '../../shared/constants';
+import { evaluateDuplicateCandidate } from '../dedup';
 
 export interface EnqueueCandidate {
   id: string;
@@ -11,6 +20,8 @@ export interface EnqueueCandidate {
   sharedAt: number | null;
   sourceMessageKey?: string | null;
   unresolved?: boolean;
+  classification?: PostClassification;
+  ruleEvaluation?: RuleEvaluationResult;
 }
 
 export interface EnqueueResult {
@@ -46,7 +57,7 @@ export function enqueueExtractedPosts(
   currentQueue: Record<string, QueueItem>,
   candidates: EnqueueCandidate[],
   processedPosts: Record<string, ProcessedPostRecord>,
-  options: { redoReposted?: boolean; now?: number } = {},
+  options: { redoReposted?: boolean; now?: number; history?: HistoryEntry[] } = {},
 ): EnqueueResult {
   const now = options.now ?? Date.now();
   const nextQueue: Record<string, QueueItem> = { ...currentQueue };
@@ -55,18 +66,36 @@ export function enqueueExtractedPosts(
   let skippedProcessed = 0;
 
   for (const candidate of candidates) {
-    const existing = nextQueue[candidate.id];
-    if (existing) {
+    const decision = evaluateDuplicateCandidate(
+      {
+        rawUrl: candidate.postUrl,
+        tweetId: candidate.tweetId,
+        handle: candidate.handle,
+        sourceGroupId: candidate.sourceGroupId,
+        messageKey: candidate.sourceMessageKey ?? String(candidate.sharedAt ?? now),
+        sharedAt: candidate.sharedAt,
+        unresolved: candidate.unresolved,
+      },
+      {
+        queue: nextQueue,
+        processedPosts,
+        history: options.history ?? [],
+        redoReposted: Boolean(options.redoReposted),
+      },
+    );
+
+    if (decision.action === 'MERGE_SOURCE_GROUP') {
+      const existing = decision.existingItem;
       if (!existing.sourceGroupIds.includes(candidate.sourceGroupId)) {
-        nextQueue[candidate.id] = {
+        nextQueue[decision.key] = {
           ...existing,
           sourceGroupIds: [...existing.sourceGroupIds, candidate.sourceGroupId],
         };
         merged += 1;
       }
       if (!existing.handle && candidate.handle) {
-        nextQueue[candidate.id] = {
-          ...nextQueue[candidate.id],
+        nextQueue[decision.key] = {
+          ...nextQueue[decision.key],
           handle: candidate.handle,
           postUrl: candidate.postUrl,
         };
@@ -74,34 +103,51 @@ export function enqueueExtractedPosts(
       continue;
     }
 
-    if (candidate.tweetId) {
-      const processed = processedPosts[candidate.tweetId];
-      if (processed?.status === 'UNAVAILABLE') {
-        skippedProcessed += 1;
-        continue;
-      }
-      if (processed?.status === 'COMPLETED' && !options.redoReposted) {
-        skippedProcessed += 1;
-        continue;
-      }
+    if (decision.action === 'SKIP_ALREADY_PROCESSED') {
+      skippedProcessed += 1;
+      continue;
     }
 
-    nextQueue[candidate.id] = {
-      id: candidate.id,
-      postUrl: candidate.postUrl,
-      tweetId: candidate.tweetId,
-      handle: candidate.handle,
+    const excludedByRule = candidate.ruleEvaluation && !candidate.ruleEvaluation.included;
+    const initialStatus: QueueStatus = candidate.unresolved
+      ? 'NEEDS_ATTENTION'
+      : excludedByRule
+        ? 'SKIPPED'
+        : 'PENDING';
+
+    nextQueue[decision.key] = {
+      id: decision.key,
+      postUrl: decision.canonicalUrl,
+      tweetId: decision.tweetId,
+      handle: decision.handle,
       sourceGroupId: candidate.sourceGroupId,
       sourceGroupIds: [candidate.sourceGroupId],
       sharedBy: candidate.sharedBy,
       sharedAt: candidate.sharedAt,
       sourceMessageKey: candidate.sourceMessageKey ?? null,
-      status: candidate.unresolved ? 'NEEDS_ATTENTION' : 'PENDING',
+      status: initialStatus,
       createdAt: now,
-      processedAt: null,
+      processedAt: excludedByRule ? now : null,
       retryCount: 0,
-      error: candidate.unresolved ? 'Shortlink could not be resolved automatically.' : null,
-      errorCode: candidate.unresolved ? 'shortlink-unresolved' : null,
+      retry: {
+        attemptCount: 0,
+        lastAttemptAt: null,
+        nextRetryAt: null,
+        lastError: candidate.unresolved ? 'Shortlink could not be resolved automatically.' : null,
+        errorCategory: candidate.unresolved ? 'PERMANENT_UNAVAILABLE' : null,
+      },
+      error: candidate.unresolved
+        ? 'Shortlink could not be resolved automatically.'
+        : excludedByRule
+          ? candidate.ruleEvaluation!.reasons.join('; ')
+          : null,
+      errorCode: candidate.unresolved
+        ? 'shortlink-unresolved'
+        : excludedByRule
+          ? candidate.ruleEvaluation!.matchedRule
+          : null,
+      classification: candidate.classification,
+      ruleEvaluation: candidate.ruleEvaluation,
     };
     added += 1;
   }
@@ -134,15 +180,42 @@ export function sortQueueItems(
 export function nextPendingItem(
   queue: Record<string, QueueItem>,
   groupOrder: string[] = [],
+  now = Date.now(),
 ): QueueItem | null {
   const sorted = sortQueueItems(queue, groupOrder);
-  return sorted.find((item) => item.status === 'PENDING') ?? null;
+  return (
+    sorted.find(
+      (item) =>
+        item.status === 'PENDING' &&
+        (item.retry?.nextRetryAt == null || item.retry.nextRetryAt <= now),
+    ) ?? null
+  );
+}
+
+export function nextRetryWaitMs(
+  queue: Record<string, QueueItem>,
+  now = Date.now(),
+): number | null {
+  let soonest: number | null = null;
+  for (const item of Object.values(queue)) {
+    if (item.status === 'PENDING' && item.retry?.nextRetryAt != null && item.retry.nextRetryAt > now) {
+      const wait = item.retry.nextRetryAt - now;
+      if (soonest === null || wait < soonest) soonest = wait;
+    }
+  }
+  return soonest;
 }
 
 export function transitionQueueItem(
   item: QueueItem,
   nextStatus: QueueStatus,
-  options: { error?: string | null; errorCode?: string | null; now?: number; incrementRetry?: boolean } = {},
+  options: {
+    error?: string | null;
+    errorCode?: string | null;
+    now?: number;
+    incrementRetry?: boolean;
+    retry?: RetryMetadata;
+  } = {},
 ): QueueItem {
   const now = options.now ?? Date.now();
   const isTerminalOrProcessed =
@@ -156,6 +229,7 @@ export function transitionQueueItem(
     status: nextStatus,
     processedAt: isTerminalOrProcessed ? now : nextStatus === 'PENDING' ? null : item.processedAt,
     retryCount: options.incrementRetry ? item.retryCount + 1 : item.retryCount,
+    retry: options.retry ?? item.retry,
     error: options.error !== undefined ? options.error : nextStatus === 'COMPLETED' || nextStatus === 'PENDING' ? null : item.error,
     errorCode:
       options.errorCode !== undefined

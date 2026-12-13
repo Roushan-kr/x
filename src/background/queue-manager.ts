@@ -4,12 +4,17 @@ import {
   TCO_CACHE_TTL_MS,
 } from '../shared/constants';
 import type {
+  ErrorCategory,
   HistoryEntry,
   ProcessedPostRecord,
+  ProcessingRuleSet,
   QueueItem,
   QueueStatus,
+  RetryMetadata,
   UserSettings,
 } from '../shared/types';
+import { classifyPost } from '../modules/intelligence/classifier';
+import { evaluateProcessingRules } from '../modules/intelligence/rules';
 import {
   enqueueExtractedPosts,
   hashString,
@@ -99,12 +104,24 @@ export class QueueManager {
       shortlinks: Array<{ shortlink: { url: string }; messageKey: string; sharedAt: number | null }>;
     },
     settings: UserSettings,
+    options: { rules?: ProcessingRuleSet; maxPostsPerRun?: number | null } = {},
   ): Promise<EnqueueResult> {
     const resolvedMap = await this.resolveShortlinks(extracted.shortlinks.map((s) => s.shortlink.url));
+    const rules = options.rules ?? settings.globalRules;
     const candidates: EnqueueCandidate[] = [];
 
+    const addCandidate = (c: EnqueueCandidate) => {
+      const classification = classifyPost({
+        postUrl: c.postUrl,
+        tweetId: c.tweetId,
+        handle: c.handle,
+      });
+      const ruleEvaluation = evaluateProcessingRules({ classification }, rules);
+      candidates.push({ ...c, classification, ruleEvaluation });
+    };
+
     for (const item of extracted.posts) {
-      candidates.push({
+      addCandidate({
         id: item.link.tweetId,
         postUrl: item.link.canonicalUrl,
         tweetId: item.link.tweetId,
@@ -119,7 +136,7 @@ export class QueueManager {
     for (const item of extracted.shortlinks) {
       const resolved = resolvedMap.get(item.shortlink.url);
       if (resolved) {
-        candidates.push({
+        addCandidate({
           id: resolved.tweetId,
           postUrl: resolved.canonicalUrl,
           tweetId: resolved.tweetId,
@@ -130,7 +147,7 @@ export class QueueManager {
           sourceMessageKey: item.messageKey,
         });
       } else {
-        candidates.push({
+        addCandidate({
           id: `u:${hashString(`${groupId}|${item.messageKey}|${item.shortlink.url}`)}`,
           postUrl: item.shortlink.url,
           tweetId: null,
@@ -144,15 +161,22 @@ export class QueueManager {
       }
     }
 
+    const boundedCandidates =
+      options.maxPostsPerRun != null && options.maxPostsPerRun > 0
+        ? candidates.slice(0, options.maxPostsPerRun)
+        : candidates;
+
     const processed = pruneProcessedPosts(await this.getProcessedPosts());
     await this.store.set(STORAGE_KEYS.PROCESSED_POST_IDS, processed);
+    const history = await this.store.get<HistoryEntry[]>(STORAGE_KEYS.HISTORY, []);
 
     let result: EnqueueResult = { queue: {}, added: 0, merged: 0, skippedProcessed: 0 };
     await this.store.update<Record<string, QueueItem>>(
       STORAGE_KEYS.QUEUE,
       (curr) => {
-        result = enqueueExtractedPosts(curr, candidates, processed, {
+        result = enqueueExtractedPosts(curr, boundedCandidates, processed, {
           redoReposted: settings.redoReposted,
+          history,
         });
         return result.queue;
       },
@@ -165,7 +189,14 @@ export class QueueManager {
   async updateItemStatus(
     itemId: string,
     status: QueueStatus,
-    options: { error?: string | null; errorCode?: string | null; incrementRetry?: boolean } = {},
+    options: {
+      error?: string | null;
+      errorCode?: string | null;
+      errorCategory?: ErrorCategory | null;
+      incrementRetry?: boolean;
+      retry?: RetryMetadata;
+      sessionId?: string | null;
+    } = {},
   ): Promise<QueueItem | null> {
     let updatedItem: QueueItem | null = null;
 
@@ -175,6 +206,9 @@ export class QueueManager {
         const existing = curr[itemId];
         if (!existing) return curr;
         updatedItem = transitionQueueItem(existing, status, options);
+        if (status === 'COMPLETED' || status === 'SKIPPED') {
+          delete updatedItem.interruptedRecovery;
+        }
         return { ...curr, [itemId]: updatedItem };
       },
       {},
@@ -200,11 +234,13 @@ export class QueueManager {
       if (status === 'COMPLETED' || status === 'FAILED' || status === 'NEEDS_ATTENTION' || status === 'SKIPPED') {
         await this.appendHistory({
           id: `${item.id}-${Date.now()}`,
+          sessionId: options.sessionId ?? null,
           tweetId: item.tweetId,
           postUrl: item.postUrl,
           groupId: item.sourceGroupId,
           status,
           timestamp: Date.now(),
+          errorCategory: options.errorCategory ?? null,
           message: options.error ?? undefined,
         });
       }
