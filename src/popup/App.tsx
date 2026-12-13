@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AlertTriangle, ListTodo, Settings, Users } from 'lucide-react';
+import { AlertTriangle, LayoutDashboard, ListTodo, Settings, Users } from 'lucide-react';
 import { getQueueCounts } from '../modules/queue';
 import { StatusBanner } from './components/StatusBanner';
 import { AttentionPage } from './pages/AttentionPage';
@@ -45,9 +45,17 @@ export default function App() {
         <h1 className="text-sm font-semibold tracking-tight text-white">
           Automatic Group RT
         </h1>
-        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-          Local MV3
-        </span>
+        <button
+          type="button"
+          onClick={() =>
+            void chrome.tabs.create({ url: chrome.runtime.getURL('src/dashboard/index.html') })
+          }
+          className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-slate-700"
+          title="Open full-page dashboard"
+        >
+          <LayoutDashboard className="h-3.5 w-3.5" />
+          Dashboard
+        </button>
       </header>
 
       <StatusBanner />
