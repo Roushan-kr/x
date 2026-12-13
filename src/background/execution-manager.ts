@@ -227,6 +227,26 @@ export class ExecutionManager {
     return res.data as T;
   }
 
+  private async ensureContentScriptReady(tabId: number): Promise<void> {
+    const ping = await this.sendToTab<{ ready: boolean }>(tabId, MSG_TYPES.CS_PING, {}, 1500).catch(() => null);
+    if (ping?.ready) return;
+
+    // Tab was likely open before the extension was loaded/reloaded; reload once so manifest content scripts attach.
+    await chrome.tabs.reload(tabId);
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      if (this.abortRequested) throw new Error('Execution stopped.');
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab) throw new Error('The X tab was closed.');
+      if (tab.status === 'complete' && !tab.pendingUrl) {
+        const retried = await this.sendToTab<{ ready: boolean }>(tabId, MSG_TYPES.CS_PING, {}, 2000).catch(() => null);
+        if (retried?.ready) return;
+      }
+      await sleep(350);
+    }
+    throw new Error('Could not connect to the X page. Try refreshing the X tab.');
+  }
+
   async openXChat(): Promise<{ tabId: number }> {
     const tab = await this.ensureXChatTab();
     if (tab.id == null) throw new Error('Could not open X Chat tab.');
@@ -265,6 +285,8 @@ export class ExecutionManager {
       if (tab.id == null) throw new Error('No X tab available.');
       if (!String(tab.url ?? '').includes('/i/chat')) {
         await this.navigateTab(tab.id, X_CHAT_URL);
+      } else {
+        await this.ensureContentScriptReady(tab.id);
       }
 
       const data = await this.sendToTab<{ groups: GroupConversation[] }>(

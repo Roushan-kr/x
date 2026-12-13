@@ -173,7 +173,8 @@ export function DashboardApp() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 max-w-5xl mx-auto space-y-6">
+      <main className="flex-1 min-w-0 p-6">
+        <div className="max-w-5xl mx-auto space-y-6">
         {uiNotice && (
           <div
             className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-sm ${
@@ -704,6 +705,7 @@ export function DashboardApp() {
             </div>
           </div>
         )}
+        </div>
       </main>
     </div>
   );
